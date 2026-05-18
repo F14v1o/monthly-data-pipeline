@@ -1,0 +1,399 @@
+{
+  "name": "Newsroom Automation - PDF to Newsletter",
+  "flow": [
+    {
+      "id": 1,
+      "module": "google-drive:watchFilesInAFolder",
+      "version": 5,
+      "parameters": {
+        "__IMTCONN__": "REPLACE_WITH_YOUR_GOOGLE_DRIVE_CONNECTION_ID"
+      },
+      "mapper": {
+        "folder": "REPLACE_WITH_FOLDER_ID_OF_01_INTAKE",
+        "select": "all",
+        "limit": "10"
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "1. Watch Drive Folder - Intake"
+        },
+        "parameters": [
+          {
+            "name": "__IMTCONN__",
+            "type": "account:google-restricted",
+            "label": "Google Drive Connection",
+            "required": true
+          }
+        ],
+        "expect": [
+          {
+            "name": "folder",
+            "type": "folder",
+            "label": "Folder: Reports/01_Intake"
+          },
+          {
+            "name": "select",
+            "type": "select",
+            "label": "Get all files"
+          },
+          {
+            "name": "limit",
+            "type": "uinteger",
+            "label": "Limit"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "google-drive:downloadAFile",
+      "version": 5,
+      "parameters": {
+        "__IMTCONN__": "REPLACE_WITH_YOUR_GOOGLE_DRIVE_CONNECTION_ID"
+      },
+      "mapper": {
+        "fileId": "{{1.id}}",
+        "convertFile": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "2. Download PDF File"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "article_type",
+            "value": "{{if(substring(1.name; 0; 6) = \"KON_CH\"; \"konjunktur\"; \"immobilien\")}}"
+          },
+          {
+            "name": "month_year",
+            "value": "{{substring(1.name; 7; 14)}}"
+          },
+          {
+            "name": "month_number",
+            "value": "{{substring(1.name; 12; 14)}}"
+          },
+          {
+            "name": "year",
+            "value": "{{substring(1.name; 7; 11)}}"
+          },
+          {
+            "name": "month_german",
+            "value": "{{switch(substring(1.name; 12; 14); \"01\"; \"januar\"; \"02\"; \"februar\"; \"03\"; \"maerz\"; \"04\"; \"april\"; \"05\"; \"mai\"; \"06\"; \"juni\"; \"07\"; \"juli\"; \"08\"; \"august\"; \"09\"; \"september\"; \"10\"; \"oktober\"; \"11\"; \"november\"; \"12\"; \"dezember\")}}"
+          },
+          {
+            "name": "slug",
+            "value": "{{3.article_type}}-{{3.month_german}}-{{3.year}}"
+          },
+          {
+            "name": "publish_date",
+            "value": "{{formatDate(now; \"YYYY-MM-DD\")}}"
+          },
+          {
+            "name": "month_first_day",
+            "value": "{{3.year}}-{{3.month_number}}-01"
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "3. Set Variables"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": true,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "https://api.anthropic.com/v1/messages",
+        "method": "post",
+        "headers": [
+          {
+            "name": "x-api-key",
+            "value": "REPLACE_WITH_YOUR_ANTHROPIC_API_KEY"
+          },
+          {
+            "name": "anthropic-version",
+            "value": "2023-06-01"
+          },
+          {
+            "name": "content-type",
+            "value": "application/json"
+          }
+        ],
+        "qs": [],
+        "bodyType": "raw",
+        "parseResponse": true,
+        "authUser": "",
+        "authPass": "",
+        "timeout": "300",
+        "shareCookies": false,
+        "ca": "",
+        "rejectUnauthorized": true,
+        "followRedirect": true,
+        "useQuerystring": false,
+        "gzip": true,
+        "useMtls": false,
+        "contentType": "application/json",
+        "data": "{\n  \"model\": \"claude-sonnet-4-6\",\n  \"max_tokens\": 4096,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": [\n        {\n          \"type\": \"document\",\n          \"source\": {\n            \"type\": \"base64\",\n            \"media_type\": \"application/pdf\",\n            \"data\": \"{{2.data}}\"\n          }\n        },\n        {\n          \"type\": \"text\",\n          \"text\": \"You are an editor for a real estate platform. Task: Based on the attached PDF (market analysis report), create a market report written for private homeowners aged 55+ who are considering selling their property.\\n\\nGUIDELINES:\\n- Language: Clear, professional, no jargon\\n- Always explain technical terms in plain language\\n- Use concrete currency examples to make percentages tangible\\n- Article type: {{3.article_type}}\\n- Report month: {{3.month_german}} {{3.year}}\\n- No investment advice, information only\\n\\nRESPOND ONLY WITH THE FOLLOWING JSON (no explanation before or after, no markdown code blocks):\\n\\n{\\n  \\\"titel\\\": \\\"Short punchy title with the most important number\\\",\\n  \\\"untertitel\\\": \\\"1 sentence hook\\\",\\n  \\\"lead\\\": \\\"2-3 sentences, core message\\\",\\n  \\\"abschnitte\\\": [\\n    {\\n      \\\"ueberschrift\\\": \\\"Section heading 1\\\",\\n      \\\"text\\\": \\\"Body text with facts and currency examples\\\",\\n      \\\"kennzahl\\\": \\\"One key metric, e.g. +9.2% YoY\\\"\\n    }\\n  ],\\n  \\\"fazit_fuer_eigentuemer\\\": \\\"What does this mean for a homeowner who is considering selling?\\\",\\n  \\\"social_snippet\\\": \\\"1 sentence for Instagram/LinkedIn, max 200 characters\\\",\\n  \\\"newsletter_kurz\\\": \\\"3 sentences for newsletter with the most important numbers\\\",\\n  \\\"quelle\\\": \\\"FPRE Metaanalyse, {{3.month_german}} {{3.year}}\\\",\\n  \\\"disclaimer\\\": \\\"This report does not constitute investment advice. For an individual assessment of your property, please contact us.\\\"\\n}\"\n        }\n      ]\n    }\n  ]\n}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0,
+          "name": "4. Claude API - Generate Article"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "module": "json:ParseJSON",
+      "version": 1,
+      "parameters": {
+        "type": "REPLACE_WITH_YOUR_DATA_STRUCTURE_ID"
+      },
+      "mapper": {
+        "json": "{{4.data.content[].text}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1200,
+          "y": 0,
+          "name": "5. JSON Parser - Claude Output"
+        },
+        "parameters": [
+          {
+            "name": "type",
+            "type": "udt",
+            "label": "Data structure",
+            "required": true,
+            "description": "Create this using the sample JSON in the README"
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "module": "supabase:createRow",
+      "version": 1,
+      "parameters": {
+        "__IMTCONN__": "REPLACE_WITH_YOUR_SUPABASE_CONNECTION_ID"
+      },
+      "mapper": {
+        "table": "marktberichte",
+        "fields": {
+          "slug": "{{3.slug}}",
+          "artikel_typ": "{{3.article_type}}",
+          "publish_date": "{{3.publish_date}}",
+          "titel": "{{5.titel}}",
+          "untertitel": "{{5.untertitel}}",
+          "lead": "{{5.lead}}",
+          "abschnitte": "{{5.abschnitte}}",
+          "fazit_fuer_eigentuemer": "{{5.fazit_fuer_eigentuemer}}",
+          "social_snippet": "{{5.social_snippet}}",
+          "newsletter_kurz": "{{5.newsletter_kurz}}",
+          "quelle": "{{5.quelle}}",
+          "disclaimer": "{{5.disclaimer}}",
+          "newsletter_sent": false
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 1500,
+          "y": 0,
+          "name": "6. Supabase - Save Article"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 1800,
+          "y": 0,
+          "name": "7. Router"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 8,
+              "module": "google-drive:moveAFile",
+              "version": 5,
+              "parameters": {
+                "__IMTCONN__": "REPLACE_WITH_YOUR_GOOGLE_DRIVE_CONNECTION_ID"
+              },
+              "mapper": {
+                "fileId": "{{1.id}}",
+                "destinationFolder": "REPLACE_WITH_FOLDER_ID_OF_02_PROCESSED"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2100,
+                  "y": -150,
+                  "name": "8a. Move PDF to Processed"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 9,
+              "module": "supabase:searchRows",
+              "version": 1,
+              "parameters": {
+                "__IMTCONN__": "REPLACE_WITH_YOUR_SUPABASE_CONNECTION_ID"
+              },
+              "mapper": {
+                "table": "marktberichte",
+                "filter": "publish_date=gte.{{3.month_first_day}}&newsletter_sent=eq.false",
+                "limit": 10
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2100,
+                  "y": 150,
+                  "name": "8b. Supabase - Find Both Articles of the Month"
+                }
+              }
+            },
+            {
+              "id": 10,
+              "module": "builtin:Aggregator",
+              "version": 1,
+              "parameters": {
+                "feeder": 9
+              },
+              "mapper": {
+                "value": "{{9.titel}}|{{9.artikel_typ}}|{{9.slug}}|{{9.newsletter_kurz}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2400,
+                  "y": 150,
+                  "name": "9. Aggregator - Collect Articles"
+                }
+              }
+            },
+            {
+              "id": 11,
+              "module": "builtin:BasicFeeder",
+              "version": 1,
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 2700,
+                  "y": 150,
+                  "name": "10. Filter - Only if 2 articles exist"
+                }
+              },
+              "filter": {
+                "name": "Both monthly articles are ready",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{length(10.array)}}",
+                      "o": "number:greaterorequal",
+                      "b": "2"
+                    }
+                  ]
+                ]
+              }
+            },
+            {
+              "id": 12,
+              "module": "mailerlite:createCampaign",
+              "version": 1,
+              "parameters": {
+                "__IMTCONN__": "REPLACE_WITH_YOUR_MAILERLITE_CONNECTION_ID"
+              },
+              "mapper": {
+                "name": "Market Report {{3.month_german}} {{3.year}}",
+                "subject": "Swiss Real Estate Market - Edition {{3.month_german}} {{3.year}}",
+                "from_name": "REPLACE_WITH_YOUR_SENDER_NAME",
+                "from_email": "REPLACE_WITH_YOUR_SENDER_EMAIL",
+                "groups": ["REPLACE_WITH_YOUR_MAILERLITE_GROUP_ID"],
+                "html": "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><style>body{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;color:#333;max-width:600px;margin:0 auto;padding:20px;line-height:1.6}h1{color:#333;font-size:22px;margin-bottom:8px}h2{color:#333;font-size:16px;margin-top:24px;margin-bottom:8px}.cta{background:#333;color:white!important;padding:12px 24px;text-decoration:none;display:inline-block;border-radius:4px;margin:16px 0}.footer{color:#888;font-size:12px;margin-top:32px;border-top:1px solid #eee;padding-top:16px}a{color:#333}</style></head><body><h1>Swiss Real Estate Market</h1><p style=\"color:#888;margin-top:0\">Edition {{3.month_german}} {{3.year}}</p><p>Dear reader,</p><p>Here are the key developments from this month's market reports.</p><h2>Real Estate Market</h2><p>NEWSLETTER_KURZ_IMMOBILIEN_HERE</p><a href=\"YOUR_DOMAIN/marktbericht/immobilien-{{3.month_german}}-{{3.year}}\" class=\"cta\">Read full report</a><h2>Economic Overview</h2><p>NEWSLETTER_KURZ_KONJUNKTUR_HERE</p><a href=\"YOUR_DOMAIN/marktbericht/konjunktur-{{3.month_german}}-{{3.year}}\" class=\"cta\">Read full report</a><div class=\"footer\"><p><strong>Source:</strong> FPRE Metaanalyse, {{3.month_german}} {{3.year}}.</p></div></body></html>",
+                "language_id": 2,
+                "auto_send": true
+              },
+              "metadata": {
+                "designer": {
+                  "x": 3000,
+                  "y": 150,
+                  "name": "11. MailerLite - Send Newsletter"
+                }
+              }
+            },
+            {
+              "id": 13,
+              "module": "supabase:updateRow",
+              "version": 1,
+              "parameters": {
+                "__IMTCONN__": "REPLACE_WITH_YOUR_SUPABASE_CONNECTION_ID"
+              },
+              "mapper": {
+                "table": "marktberichte",
+                "filter": "publish_date=gte.{{3.month_first_day}}",
+                "fields": {
+                  "newsletter_sent": true
+                }
+              },
+              "metadata": {
+                "designer": {
+                  "x": 3300,
+                  "y": 150,
+                  "name": "12. Supabase - Mark Newsletter as Sent"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": false,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "eu1.make.com"
+  }
+}
